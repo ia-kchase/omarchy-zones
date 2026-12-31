@@ -2,7 +2,7 @@
 
 FancyZones-style window zones for Hyprland on large 4K screens, with an Omarchy shell bar widget to pick the layout.
 
-On a big screen (a 4K TV or a large monitor at scale 1), windows fill the zones of the chosen layout in order and empty zones stay empty, so a single window doesn't go full screen.  Each workspace keeps its own layout.  Laptop panels and smaller or scaled-up screens keep Hyprland's normal dwindle layout.
+On a big screen (a 4K TV or a large monitor at scale 1), windows fill the zones of the chosen layout in order and empty zones stay empty, so a single window doesn't go full screen.  Each workspace keeps its own layout.  Laptop panels and smaller or scaled-up screens keep Hyprland's normal dwindle layout, unless you pick a zone layout for a workspace there.
 
 ## Requirements
 
@@ -29,12 +29,13 @@ Run it again after `git pull` to update.  `./install.sh --remove` undoes it, kee
 
 ## Use
 
-- **Bar widget:** click the grid icon to open a panel with a preview of every layout.  Each zone is numbered in the order windows fill it.  Click a preview, press its number, or use the arrows and Enter.  The choice applies to the workspace shown on that bar's screen.  Right-click the icon, or press `e` in the panel, to edit `zones.conf`.  `Esc` closes the panel.
+- **Bar widget:** click the grid icon to open a panel with a preview of every layout.  Each zone is numbered in the order windows fill it.  Click a preview, press its number, or use the arrows and Enter.  The choice applies to the workspace shown on that bar's screen.  **0 Auto split** (or `0` / `a`) gives the workspace Hyprland's normal tiling instead of zones, on any screen.  Right-click the icon, or press `e` in the panel, to edit `zones.conf`.  `Esc` closes the panel.
 - **Super + Shift + arrows:** move the focused window into the next zone in that direction, empty or not.  A window already there swaps places with it.  On other layouts these keys swap windows as usual.
 - **Command line:**
   ```
   hyprctl eval 'zones_select("quad-rows")'             # focused workspace
   hyprctl eval 'zones_select("quad-rows", 23)'         # workspace 23
+  hyprctl eval 'zones_select("auto", 23)'              # workspace 23 back to normal tiling
   hyprctl eval 'zones_select("quad-rows", "default")'  # workspaces with no choice of their own
   ```
 

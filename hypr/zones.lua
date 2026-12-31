@@ -13,11 +13,11 @@
 -- (kchase.zones), or:
 --   hyprctl eval 'zones_select("quad-rows")'        the focused workspace
 --   hyprctl eval 'zones_select("quad-rows", 23)'    workspace 23
---   hyprctl eval 'zones_select("auto", 23)'         clear choice (normal split on non-4K screens)
+--   hyprctl eval 'zones_select("auto", 23)'         Hyprland's normal tiling on 23
 --   hyprctl eval 'zones_select("quad-rows", "default")'
 -- On qualifying screens, a workspace with no choice uses the default zone
 -- layout. On other screens, a workspace with no choice keeps Hyprland's normal
--- automatic split. Choices are kept across restarts in
+-- automatic split. "auto" gives a workspace the normal split on any screen. Choices are kept across restarts in
 -- ~/.local/state/hypr/zones-workspaces (one "ID LAYOUT" per line) and the
 -- default in ~/.local/state/hypr/zones-active.
 --
@@ -270,7 +270,7 @@ for d, key in pairs({ l = "LEFT", r = "RIGHT", u = "UP", d = "DOWN" }) do
   hl.bind(keys, fn, { description = "Move window " .. name .. " (zone or swap)" })
 end
 
--- Tracks workspaces given an explicit per-workspace layout rule at load time.
+-- Workspaces given their own layout rule at load time: "zones" or "auto".
 local ruled_workspaces = {}
 local loaded_set = {}
 
@@ -284,32 +284,27 @@ local function workspace_on_zoned_monitor(ws_id)
   return false
 end
 
--- Set a workspace's layout (the focused one when ws is nil), "auto" to clear
--- the workspace's choice, or the default when ws is "default". Affected
--- workspaces re-tile at once.
+-- Re-tile at once when the workspace's current rule already gives the wanted
+-- kind ("zones" or "auto"); otherwise reload, since rules are fixed per load.
+local function apply(ws, kind)
+  local rule = ruled_workspaces[ws]
+  local by_screen = workspace_on_zoned_monitor(ws) and "zones" or "auto"
+  if rule == kind or (rule == nil and by_screen == kind) then
+    -- Re-setting a layout option makes Hyprland recalculate every monitor.
+    hl.config({ general = { layout = hl.get_config("general.layout") } })
+  else
+    hl.exec_cmd("hyprctl reload")
+  end
+end
+
+-- Set a workspace's layout (the focused one when ws is nil): a layout id, or
+-- "auto" for Hyprland's normal tiling. With ws "default", set the default zone
+-- layout for workspaces with no choice on qualifying screens.
 function zones_select(id, ws)
   layouts, order = read_layouts()
-  if id == "auto" then
-    if ws == "default" then return false end
-    if ws == nil then
-      local focused = hl.get_active_workspace()
-      ws = focused and focused.id
-    end
-    ws = tonumber(ws)
-    if not ws then return false end
-    per_workspace[ws] = nil
-    write_workspaces(per_workspace)
-    if ruled_workspaces[ws] then
-      ruled_workspaces[ws] = nil
-      hl.exec_cmd("hyprctl reload")
-    else
-      -- Re-setting a layout option makes Hyprland recalculate every monitor.
-      hl.config({ general = { layout = hl.get_config("general.layout") } })
-    end
-    return true
-  end
-  if not layouts[id] then return false end
+  if id ~= "auto" and not layouts[id] then return false end
   if ws == "default" then
+    if id == "auto" then return false end
     active = id
     write_line(ACTIVE_FILE, id)
     hl.config({ general = { layout = hl.get_config("general.layout") } })
@@ -323,13 +318,7 @@ function zones_select(id, ws)
   if not ws then return false end
   per_workspace[ws] = id
   write_workspaces(per_workspace)
-  if not workspace_on_zoned_monitor(ws) and not ruled_workspaces[ws] then
-    ruled_workspaces[ws] = true
-    hl.exec_cmd("hyprctl reload")
-  else
-    -- Re-setting a layout option makes Hyprland recalculate every monitor.
-    hl.config({ general = { layout = hl.get_config("general.layout") } })
-  end
+  apply(ws, id == "auto" and "auto" or "zones")
   return true
 end
 
@@ -339,7 +328,9 @@ function zones_active(ws)
     local focused = hl.get_active_workspace()
     ws = focused and focused.id
   end
-  local layout = layout_for(tonumber(ws))
+  ws = tonumber(ws)
+  if per_workspace[ws] == "auto" then return "auto" end
+  local layout = layout_for(ws)
   return layout and layout.id
 end
 
@@ -369,10 +360,15 @@ for _, name in ipairs(loaded) do
   loaded_set[name] = true
   hl.workspace_rule({ workspace = "m[" .. name .. "]", layout = LAYOUT })
 end
+local normal = hl.get_config("general.layout")
+if type(normal) ~= "string" or normal == "" or normal == LAYOUT then normal = "dwindle" end
 for ws, id in pairs(per_workspace) do
-  if layouts[id] then
+  if id == "auto" then
+    hl.workspace_rule({ workspace = tostring(ws), layout = normal })
+    ruled_workspaces[ws] = "auto"
+  elseif layouts[id] then
     hl.workspace_rule({ workspace = tostring(ws), layout = LAYOUT })
-    ruled_workspaces[ws] = true
+    ruled_workspaces[ws] = "zones"
   end
 end
 local loaded_key = table.concat(loaded, ",")
