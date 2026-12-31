@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "kchase.zones",
+  "name": "Zones",
+  "version": "1.0.0",
+  "author": "kchase",
+  "license": "MIT",
+  "description": "Window zone layouts for large 4K screens, FancyZones style. Click for a panel of layout previews (numbered in fill order) and pick one; windows on qualifying screens re-tile at once. Right-click edits the layouts file. Needs ~/.config/hypr/zones.lua.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Widget.qml"
+  },
+  "barWidget": {
+    "displayName": "Zones",
+    "description": "Pick the window zone layout for large screens",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {}
+  }
+}
