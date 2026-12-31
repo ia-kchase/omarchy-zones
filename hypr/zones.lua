@@ -6,16 +6,20 @@
 -- falls back to an even grid. Super + F still makes a window full screen.
 -- Super + Shift + arrows move a window to the zone in that direction, empty or
 -- not (a window already there swaps places); elsewhere they swap as before.
--- Every other screen keeps the normal dwindle layout.
+-- Every other screen keeps the normal dwindle layout by default, unless a
+-- specific zone layout is picked for an individual workspace.
 --
--- Each workspace has its own layout, picked with the Zones bar widget
+-- Each workspace can have its own layout, picked with the Zones bar widget
 -- (kchase.zones), or:
 --   hyprctl eval 'zones_select("quad-rows")'        the focused workspace
 --   hyprctl eval 'zones_select("quad-rows", 23)'    workspace 23
+--   hyprctl eval 'zones_select("auto", 23)'         clear choice (normal split on non-4K screens)
 --   hyprctl eval 'zones_select("quad-rows", "default")'
--- A workspace with no choice of its own uses the default. Choices are kept
--- across restarts in ~/.local/state/hypr/zones-workspaces (one "ID LAYOUT" per
--- line) and the default in ~/.local/state/hypr/zones-active.
+-- On qualifying screens, a workspace with no choice uses the default zone
+-- layout. On other screens, a workspace with no choice keeps Hyprland's normal
+-- automatic split. Choices are kept across restarts in
+-- ~/.local/state/hypr/zones-workspaces (one "ID LAYOUT" per line) and the
+-- default in ~/.local/state/hypr/zones-active.
 --
 -- A screen qualifies when its mode is at least 3840x2160 and its logical width
 -- (pixels / scale) is at least MIN_LOGICAL_WIDTH: a large 4K screen run at or
@@ -266,26 +270,66 @@ for d, key in pairs({ l = "LEFT", r = "RIGHT", u = "UP", d = "DOWN" }) do
   hl.bind(keys, fn, { description = "Move window " .. name .. " (zone or swap)" })
 end
 
--- Set a workspace's layout (the focused one when ws is nil), or the default
--- when ws is "default". Affected workspaces re-tile at once.
+-- Tracks workspaces given an explicit per-workspace layout rule at load time.
+local ruled_workspaces = {}
+local loaded_set = {}
+
+local function workspace_on_zoned_monitor(ws_id)
+  if not ws_id then return false end
+  for _, ws in ipairs(hl.get_workspaces()) do
+    if ws.id == ws_id and ws.monitor then
+      return loaded_set[ws.monitor.name] == true
+    end
+  end
+  return false
+end
+
+-- Set a workspace's layout (the focused one when ws is nil), "auto" to clear
+-- the workspace's choice, or the default when ws is "default". Affected
+-- workspaces re-tile at once.
 function zones_select(id, ws)
   layouts, order = read_layouts()
-  if not layouts[id] then return false end
-  if ws == "default" then
-    active = id
-    write_line(ACTIVE_FILE, id)
-  else
+  if id == "auto" then
+    if ws == "default" then return false end
     if ws == nil then
       local focused = hl.get_active_workspace()
       ws = focused and focused.id
     end
     ws = tonumber(ws)
     if not ws then return false end
-    per_workspace[ws] = id
+    per_workspace[ws] = nil
     write_workspaces(per_workspace)
+    if ruled_workspaces[ws] then
+      ruled_workspaces[ws] = nil
+      hl.exec_cmd("hyprctl reload")
+    else
+      -- Re-setting a layout option makes Hyprland recalculate every monitor.
+      hl.config({ general = { layout = hl.get_config("general.layout") } })
+    end
+    return true
   end
-  -- Re-setting a layout option makes Hyprland recalculate every monitor.
-  hl.config({ general = { layout = hl.get_config("general.layout") } })
+  if not layouts[id] then return false end
+  if ws == "default" then
+    active = id
+    write_line(ACTIVE_FILE, id)
+    hl.config({ general = { layout = hl.get_config("general.layout") } })
+    return true
+  end
+  if ws == nil then
+    local focused = hl.get_active_workspace()
+    ws = focused and focused.id
+  end
+  ws = tonumber(ws)
+  if not ws then return false end
+  per_workspace[ws] = id
+  write_workspaces(per_workspace)
+  if not workspace_on_zoned_monitor(ws) and not ruled_workspaces[ws] then
+    ruled_workspaces[ws] = true
+    hl.exec_cmd("hyprctl reload")
+  else
+    -- Re-setting a layout option makes Hyprland recalculate every monitor.
+    hl.config({ general = { layout = hl.get_config("general.layout") } })
+  end
   return true
 end
 
@@ -318,10 +362,18 @@ local function qualifying_names()
 end
 
 -- Workspace rules are fixed per config load, so attach the layout to the
--- screens connected now and reload when the set of qualifying screens changes.
+-- qualifying screens connected now and to any workspace with an explicit
+-- choice, and reload when the set of qualifying screens changes.
 local loaded = qualifying_names()
 for _, name in ipairs(loaded) do
+  loaded_set[name] = true
   hl.workspace_rule({ workspace = "m[" .. name .. "]", layout = LAYOUT })
+end
+for ws, id in pairs(per_workspace) do
+  if layouts[id] then
+    hl.workspace_rule({ workspace = tostring(ws), layout = LAYOUT })
+    ruled_workspaces[ws] = true
+  end
 end
 local loaded_key = table.concat(loaded, ",")
 write_line(MONITORS_FILE, loaded_key)

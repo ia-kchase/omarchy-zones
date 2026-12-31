@@ -52,8 +52,9 @@ BarWidget {
   readonly property int workspaceId: hyprMonitor && hyprMonitor.activeWorkspace ? hyprMonitor.activeWorkspace.id : -1
   readonly property string workspaceLabel: workspaceId > 0 ? String((workspaceId - 1) % 10 + 1) : String(workspaceId)
   readonly property bool onZonedScreen: hyprMonitor !== null && monitors.split(",").indexOf(hyprMonitor.name) >= 0
-  readonly property string active: perWorkspace[workspaceId] !== undefined && layoutIndex(perWorkspace[workspaceId]) >= 0
-    ? perWorkspace[workspaceId] : defaultId
+  readonly property bool hasWorkspaceChoice: perWorkspace[workspaceId] !== undefined && layoutIndex(perWorkspace[workspaceId]) >= 0
+  readonly property string active: hasWorkspaceChoice
+    ? perWorkspace[workspaceId] : (onZonedScreen ? defaultId : "auto")
   property string monitors: ""     // qualifying screens, comma separated
   property string error: ""
   property int cursor: 0
@@ -63,7 +64,7 @@ BarWidget {
     return -1
   }
   readonly property int activeIndex: layoutIndex(active)
-  readonly property string activeName: activeIndex >= 0 ? layouts[activeIndex].name : active
+  readonly property string activeName: active === "auto" ? "Auto" : (activeIndex >= 0 ? layouts[activeIndex].name : active)
 
   function scriptPath(name) {
     return decodeURIComponent(String(Qt.resolvedUrl("scripts/" + name)).replace(/^file:\/\//, ""))
@@ -124,6 +125,16 @@ BarWidget {
     selectProc.running = true
   }
 
+  function selectAuto() {
+    var ws = root.workspaceId
+    if (!Number.isInteger(ws)) return
+    var next = Object.assign({}, perWorkspace)
+    delete next[ws]      // shown at once; the state read below confirms it
+    perWorkspace = next
+    selectProc.command = ["hyprctl", "eval", "zones_select(\"auto\", " + ws + ")"]
+    selectProc.running = true
+  }
+
   function editLayouts() {
     close()
     if (root.bar) root.bar.run("omarchy-launch-editor " + confPath())
@@ -160,7 +171,7 @@ BarWidget {
     text: "󰕰"
     fontSize: Style.font.body
     tooltipText: root.opened ? "" : "Zones, workspace " + root.workspaceLabel + ": " + root.activeName
-      + (root.onZonedScreen ? "" : "  (this screen keeps normal tiling)")
+      + (!root.onZonedScreen && !root.hasWorkspaceChoice ? "  (default auto split)" : "")
     onPressed: function(b) {
       if (b === Qt.RightButton) root.editLayouts()
       else root.toggle()
@@ -203,6 +214,7 @@ BarWidget {
       onReturnRequested: root.select(root.cursor)
       onTextKey: function(t) {
         if (t === "e") root.editLayouts()
+        else if (!root.onZonedScreen && (t === "0" || t === "a")) root.selectAuto()
         else if (/^[1-9]$/.test(t)) root.select(Number(t) - 1)
       }
 
@@ -228,7 +240,7 @@ BarWidget {
             anchors.right: parent.right
             anchors.baseline: titleLabel.baseline
             text: "workspace " + root.workspaceLabel
-              + (root.onZonedScreen ? "" : "  ·  this screen keeps normal tiling")
+              + (!root.onZonedScreen && !root.hasWorkspaceChoice ? "  ·  auto split (default)" : "")
             textFormat: Text.PlainText
             color: root.dim
             font.family: root.family
@@ -327,10 +339,47 @@ BarWidget {
           }
         }
 
+        Rectangle {
+          visible: !root.onZonedScreen
+          width: parent.width
+          height: autoLabel.implicitHeight + Style.space(12)
+          radius: Style.space(4)
+          color: root.active === "auto"
+            ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.22)
+            : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, autoMouse.containsMouse ? 0.10 : 0.05)
+          border.width: root.active === "auto" ? 2 : 1
+          border.color: root.active === "auto"
+            ? root.accent
+            : Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.15)
+
+          Text {
+            id: autoLabel
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(10)
+            text: "0  Auto split (default)"
+            textFormat: Text.PlainText
+            color: root.active === "auto" ? root.accent : root.fg
+            font.family: root.family
+            font.pixelSize: Style.font.bodySmall
+            font.bold: root.active === "auto"
+          }
+
+          MouseArea {
+            id: autoMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.selectAuto()
+          }
+        }
+
         Text {
           width: parent.width
           wrapMode: Text.Wrap
-          text: "Each workspace keeps its own layout.  Numbers show the order windows fill the zones.  1-9 or Enter picks a layout;  e edits the layouts file."
+          text: root.onZonedScreen
+            ? "Each workspace keeps its own layout.  Numbers show the order windows fill the zones.  1-9 or Enter picks a layout;  e edits the layouts file."
+            : "Default is automatic split; picking a layout applies it to this workspace.  0 or a resets to auto;  1-9 or Enter picks a layout;  e edits the layouts file."
           textFormat: Text.PlainText
           color: root.dim
           font.family: root.family
